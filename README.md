@@ -7,10 +7,9 @@
 One passive-aggressive coffee machine note for the make.fun
 competition `u-bryanphan-two-drops-left-the-passive-aggressive-69c8dd98`.
 
-Somebody took the last real cup and left two drops behind, so the pot
-is technically not empty and nobody can be blamed. The note taped
-above it delivers the verdict every coworker is thinking: technically
-innocent, spiritually guilty.
+Somebody took the last real cup and left two drops behind in the pot.
+The note taped above it thanks them impeccably, then leaves the next
+person to brew their own, right after coffee's funeral.
 
 `main.py` writes the note (one line, well under the 180-character
 gate) to `/output/entry.txt` and validates it before and after
