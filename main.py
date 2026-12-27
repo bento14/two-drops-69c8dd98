@@ -1,70 +1,99 @@
 #!/usr/bin/env python3
-"""Two Drops Left: The Passive-Aggressive Coffee Machine Note (v2).
+"""Two-drops entrypoint: emit one validated line to entry.txt.
 
-Writes one passive-aggressive note (at most 180 characters) of the
-kind a mildly tired coworker tapes to a shared coffee machine after
-finding two drops left in the pot, to /output/entry.txt for the
-make.fun gate. Version 2 changes premise from v1's abstract verdict:
-an impeccably polite thank-you that stages the next coworker's
-scene and ends on the funeral those two drops deserve.
+The destination directory is ``/output`` unless the ``OUTPUT_DIR``
+environment variable overrides it; the file name is always
+``entry.txt``. Output is UTF-8 with no trailing newline. After
+writing, the file is read back and compared exactly with the intended
+text, and a one-line summary is printed.
 """
 
 import os
+import sys
 
-ENTRY = (
+ENTRY_TEXT = (
     "Thank you for leaving two drops in the pot. "
     "The next person will brew their own, right after coffee's funeral."
 )
 
-OUTPUT_PATH = "/output/entry.txt"
+MIN_CHARS = 1
 MAX_CHARS = 180
+BEATS = ("thank you", "two drops", "pot")
+ENDING_WORD = "funeral"
 
 
-def validate(text):
-    """Return the text if it passes the gate, else raise ValueError.
-
-    The gate wants UTF-8 text of 1 to 180 characters, not only white
-    space, a single line of family-friendly English. Beyond that the
-    note must keep its polite surface and name the scene it is taped
-    above, so no edit can quietly strip the sting.
-    """
-    if not text.strip():
-        raise ValueError("entry must not be only white space")
-    if len(text) > MAX_CHARS:
-        raise ValueError(f"entry is {len(text)} chars, over {MAX_CHARS}")
-    if text != text.strip():
-        raise ValueError("entry must not carry leading/trailing space")
-    if any(ord(char) < 32 or ord(char) == 127 for char in text):
-        raise ValueError("entry must be one line, no control characters")
+def check_entry(text):
+    """Validate *text* against every gate; raise ValueError on failure."""
+    if len(text) < MIN_CHARS or len(text) > MAX_CHARS:
+        raise ValueError(
+            "length %d not within %d-%d" % (len(text), MIN_CHARS, MAX_CHARS)
+        )
+    if text.strip() == "":
+        raise ValueError("text is whitespace only")
+    if "\n" in text or "\r" in text:
+        raise ValueError("text must be exactly one line")
+    if text.startswith(" ") or text.endswith(" "):
+        raise ValueError("text has a leading or trailing space")
     if "  " in text:
-        raise ValueError("entry must not carry double spaces")
+        raise ValueError("text contains a double space")
+    # Reject tabs and any other control characters: the entry must be
+    # plain printable text on one line, so a stray tab, NUL, escape or
+    # DEL byte fails here instead of reaching the output file.
+    for char in text:
+        code = ord(char)
+        if code < 32 or code == 127:
+            raise ValueError(
+                "text contains control character U+%04X" % code
+            )
+
+    try:
+        raw = text.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("text is not valid UTF-8 input: %s" % error)
+    if raw.decode("utf-8") != text:
+        raise ValueError("text does not survive a UTF-8 round trip")
+
     lowered = text.lower()
-    # The three beats the judge rewards: polite surface, the two drops,
-    # and the pot the note is taped above. The funeral punchline must
-    # stay last, so it is checked as the ending, not just present.
-    for required in ("thank you", "two drops", "pot"):
-        if required not in lowered:
-            raise ValueError(f"entry must keep its {required!r} beat")
-    if not lowered.endswith("funeral."):
-        raise ValueError("entry must end on the funeral punchline")
-    text.encode("utf-8")  # gate requires UTF-8 text
-    return text
+    missing = [beat for beat in BEATS if beat not in lowered]
+    if missing:
+        raise ValueError("missing required beat(s): %s" % ", ".join(missing))
+
+    tail = lowered[:-1] if lowered.endswith(".") else lowered
+    if not tail.endswith(ENDING_WORD):
+        raise ValueError("text must end with %r" % ENDING_WORD)
+
+
+def entry_path():
+    """Build the output path from OUTPUT_DIR (default /output)."""
+    directory = os.environ.get("OUTPUT_DIR") or "/output"
+    return os.path.join(directory, "entry.txt")
 
 
 def main():
-    text = validate(ENTRY)
-    out_dir = os.environ.get("OUTPUT_DIR", os.path.dirname(OUTPUT_PATH))
-    os.makedirs(out_dir, exist_ok=True)
-    target = os.path.join(out_dir, "entry.txt")
-    with open(target, "w", encoding="utf-8", newline="") as handle:
-        handle.write(text)
-    # Read it back: what the gate reads must be exactly the entry.
-    with open(target, encoding="utf-8") as handle:
-        written = handle.read()
-    if written != text:
-        raise ValueError("written entry differs from the validated text")
-    print(f"wrote {len(text)} chars to {target}: {text}")
+    check_entry(ENTRY_TEXT)
+
+    path = entry_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    payload = ENTRY_TEXT.encode("utf-8")
+    with open(path, "wb") as stream:
+        stream.write(payload)
+
+    with open(path, "rb") as stream:
+        on_disk = stream.read()
+    if on_disk != payload:
+        raise ValueError("read-back bytes differ from intended entry")
+    if on_disk.decode("utf-8") != ENTRY_TEXT:
+        raise ValueError("read-back text differs from intended entry")
+    if on_disk.endswith((b"\n", b"\r")):
+        raise ValueError("entry file must not end with a newline")
+
+    print("OK %d chars -> %s" % (len(ENTRY_TEXT), path))
+    print(ENTRY_TEXT)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
